@@ -1,0 +1,338 @@
+// @version=2
+
+int bb_length = 20
+float bb_mult = 2.0
+float bb_wick_upper_zone_pct = 80.0
+float bb_wick_lower_zone_pct = 20.0
+bool enable_bb_wick = false
+float wick_ratio = 0.3
+bool show_labels = true
+bool show_plots = true
+bool enable_alert = true
+bool alert_on_mtf = false
+bool enable_rsi_alert = true
+int rsi_length = 14
+int rsi_overbought = 70
+int rsi_oversold = 30
+bool enable_rsi_divergence = true
+int divergence_lookback = 9
+bool enable_continuous_wick = true
+int continuous_wick_count = 2
+bool enable_custom_triangle = true
+int tri_window = 12
+float tri_conv_ratio = 0.92
+bool enable_candle_pattern = true
+bool enable_shooting_star = true
+bool enable_engulfing = true
+float pattern_upper_wick_ratio = 1.5
+float pattern_upper_wick_max_ratio = 20.0
+int shooting_star_repeat_bars = 5
+bool enable_vegas_v_prefix = true
+int vegas_v_a1 = 144
+int vegas_v_a2 = 169
+int vegas_v_b1 = 576
+int vegas_v_b2 = 676
+float vegas_v_tol_bb_pct = 20.0
+float eps = 0.0000001
+
+func_absv(v) {
+    return v >= 0 ? v : -v
+}
+
+func_uwick(ub, lb, hi, lo, op, cl) {
+    bd = func_absv(cl - op)
+    uw = hi - max(op, cl)
+    d = max(bd, eps)
+    return hi > ub and uw > 0 and (bd == 0 or uw / d >= wick_ratio)
+}
+
+func_lwick(ub, lb, hi, lo, op, cl) {
+    bd = func_absv(cl - op)
+    lw = min(op, cl) - lo
+    d = max(bd, eps)
+    return lo < lb and lw > 0 and (bd == 0 or lw / d >= wick_ratio)
+}
+
+func_show_u(raw, hi, lb, ub, pct) {
+    rng = ub - lb
+    return raw and (rng <= eps ? raw : hi >= lb + rng * pct / 100.0)
+}
+
+func_show_l(raw, lo, lb, ub, pct) {
+    rng = ub - lb
+    return raw and (rng <= eps ? raw : lo <= lb + rng * pct / 100.0)
+}
+
+func_shoot(h, l, o, c, at_lo) {
+    bd = func_absv(c - o)
+    uw = h - max(o, c)
+    lw = min(o, c) - l
+    ok = bd > eps and uw > eps and uw >= bd * pattern_upper_wick_ratio and uw <= bd * pattern_upper_wick_max_ratio
+    sh = uw > eps and lw * 2.0 < uw
+    nol = lw <= eps or sh
+    return ok and nol and (not at_lo or c < o)
+}
+
+func_bull_eng(o1, c1, o0, c0) {
+    return c1 < o1 and c0 > o0 and o0 <= c1 and c0 >= o1
+}
+
+func_bear_eng(o1, c1, o0, c0) {
+    return c1 > o1 and c0 < o0 and o0 >= c1 and c0 <= o1
+}
+
+func_mtf_wick_u(uB, lB, hi, lo, op, cl, pct) {
+    raw = func_uwick(uB, lB, hi, lo, op, cl)
+    return enable_bb_wick and func_show_u(raw, hi, lB, uB, pct)
+}
+
+func_mtf_wick_l(uB, lB, hi, lo, op, cl, pct) {
+    raw = func_lwick(uB, lB, hi, lo, op, cl)
+    return enable_bb_wick and func_show_l(raw, lo, lB, uB, pct)
+}
+
+basis = ma(close, bb_length)
+dev = bb_mult * sd(close, bb_length)
+upper = basis + dev
+lower = basis - dev
+
+c_m15 = security(syminfo.tickerid, '15m', close)
+h_m15 = security(syminfo.tickerid, '15m', high)
+l_m15 = security(syminfo.tickerid, '15m', low)
+o_m15 = security(syminfo.tickerid, '15m', open)
+c_m60 = security(syminfo.tickerid, '1h', close)
+h_m60 = security(syminfo.tickerid, '1h', high)
+l_m60 = security(syminfo.tickerid, '1h', low)
+o_m60 = security(syminfo.tickerid, '1h', open)
+c_m240 = security(syminfo.tickerid, '4h', close)
+h_m240 = security(syminfo.tickerid, '4h', high)
+l_m240 = security(syminfo.tickerid, '4h', low)
+o_m240 = security(syminfo.tickerid, '4h', open)
+b_m15 = ma(c_m15, bb_length)
+d_m15 = bb_mult * sd(c_m15, bb_length)
+ub_m15 = b_m15 + d_m15
+lb_m15 = b_m15 - d_m15
+b_m60 = ma(c_m60, bb_length)
+d_m60 = bb_mult * sd(c_m60, bb_length)
+ub_m60 = b_m60 + d_m60
+lb_m60 = b_m60 - d_m60
+b_m240 = ma(c_m240, bb_length)
+d_m240 = bb_mult * sd(c_m240, bb_length)
+ub_m240 = b_m240 + d_m240
+lb_m240 = b_m240 - d_m240
+
+at_lo_bb = low <= lower + (basis - lower) * 0.15
+at_hi_bb = high >= basis + (upper - basis) * 0.85
+below_mid = low <= basis
+
+v2 = ema(close, vegas_v_a1)
+v3 = ema(close, vegas_v_a2)
+v4 = ema(close, vegas_v_b1)
+v5 = ema(close, vegas_v_b2)
+bw = upper - lower
+m2 = min(min(func_absv(high - v2), func_absv(low - v2)), func_absv(close - v2))
+m3 = min(min(func_absv(high - v3), func_absv(low - v3)), func_absv(close - v3))
+m4 = min(min(func_absv(high - v4), func_absv(low - v4)), func_absv(close - v4))
+m5 = min(min(func_absv(high - v5), func_absv(low - v5)), func_absv(close - v5))
+near_v = enable_vegas_v_prefix and bw > eps * 2 and min(min(m2, m3), min(m4, m5)) <= bw * vegas_v_tol_bb_pct / 100.0
+
+var last_ss = na
+shoot = enable_candle_pattern and enable_shooting_star and func_shoot(high, low, open, close, at_lo_bb)
+ss2 = shoot and not na(last_ss) and bar_index > last_ss and bar_index - last_ss <= shooting_star_repeat_bars
+if shoot {
+    last_ss := bar_index
+}
+
+rsi_v = rsi(close, rsi_length)
+rsi_ob = enable_rsi_alert and rsi_v > rsi_overbought and rsi_v[1] <= rsi_overbought
+rsi_os = enable_rsi_alert and rsi_v < rsi_oversold and rsi_v[1] >= rsi_oversold
+rsi_sig = rsi_ob or rsi_os
+
+rsi_div = false
+if enable_rsi_divergence and not na(rsi_v) {
+    avgl = 0.0
+    for i = 1; i <= divergence_lookback; i++ {
+        avgl := avgl + func_absv(close[i] - open[i])
+    }
+    avgl := avgl / divergence_lookback
+    lp = low[1]
+    lb_i = 1
+    for i = 2; i <= divergence_lookback; i++ {
+        if low[i] < lp {
+            lp := low[i]
+            lb_i := i
+        }
+    }
+    if lb_i >= 3 and low < lp and rsi_v > rsi_v[lb_i] and func_absv(close - open) > avgl / 2.0 {
+        rsi_div := true
+    }
+}
+
+var cu = 0
+var clc = 0
+body_d = close - open
+bd = body_d >= 0 ? body_d : -body_d
+uwr_c = func_uwick(upper, lower, high, low, open, close)
+lwr_c = func_lwick(upper, lower, high, low, open, close)
+uz_c = basis + (upper - basis) * 0.85
+lz_c = lower + (basis - lower) * 0.15
+uws_c = high - max(open, close)
+lws_c = min(open, close) - low
+v_uw = enable_continuous_wick and high >= uz_c and uws_c > bd and uws_c > 0
+v_lw = enable_continuous_wick and low <= lz_c and lws_c > bd and lws_c > 0
+cw_alert = false
+if v_uw {
+    cu := cu + 1
+    if cu == continuous_wick_count {
+        cw_alert := true
+    }
+} else {
+    cu := 0
+}
+if v_lw {
+    clc := clc + 1
+    if clc == continuous_wick_count {
+        cw_alert := true
+    }
+} else {
+    clc := 0
+}
+if enable_continuous_wick and ((uwr_c and high < uz_c) or (lwr_c and low > lz_c)) {
+    cw_alert := true
+}
+
+tri_sig = false
+if enable_custom_triangle and bar_index > tri_window + 2 {
+    half = int(tri_window / 2)
+    if half >= 1 and tri_window > half {
+        sHL = 0.0
+        sHR = 0.0
+        sLL = 0.0
+        sLR = 0.0
+        cL = 0
+        cR = 0
+        for j = half + 1; j <= tri_window; j++ {
+            sHL := sHL + high[j]
+            sLL := sLL + low[j]
+            cL := cL + 1
+        }
+        for j = 1; j <= half; j++ {
+            sHR := sHR + high[j]
+            sLR := sLR + low[j]
+            cR := cR + 1
+        }
+        aHL = cL > 0 ? sHL / cL : na
+        aHR = cR > 0 ? sHR / cR : na
+        aLL = cL > 0 ? sLL / cL : na
+        aLR = cR > 0 ? sLR / cR : na
+        hi_desc = not na(aHL) and not na(aHR) and aHL > aHR
+        lo_asc = not na(aLL) and not na(aLR) and aLR > aLL
+        hiL = -1.0e20
+        loL = 1.0e20
+        for j = half + 1; j <= tri_window; j++ {
+            hiL := max(hiL, high[j])
+            loL := min(loL, low[j])
+        }
+        hiR = -1.0e20
+        loR = 1.0e20
+        for j = 1; j <= half; j++ {
+            hiR := max(hiR, high[j])
+            loR := min(loR, low[j])
+        }
+        conv = (hiL - loL) > eps * 2 and (hiR - loR) <= (hiL - loL) * tri_conv_ratio
+        minl = low[1]
+        kat = 1
+        for j = 2; j <= tri_window; j++ {
+            if low[j] < minl {
+                minl := low[j]
+                kat := j
+            }
+        }
+        tri_sig := hi_desc and lo_asc and conv and close > open and open <= low[kat] and close >= high[kat]
+    }
+}
+
+inv_s = false
+if enable_candle_pattern and enable_shooting_star and below_mid and not shoot {
+    bd2 = func_absv(close - open)
+    uw2 = high - max(open, close)
+    lw2 = min(open, close) - low
+    inv_s := bd2 > 0 and lw2 >= bd2 * pattern_upper_wick_ratio and uw2 < lw2 / 3.0
+}
+be = enable_candle_pattern and enable_engulfing and at_lo_bb and func_bull_eng(open[1], close[1], open, close)
+br = enable_candle_pattern and enable_engulfing and at_hi_bb and func_bear_eng(open[1], close[1], open, close)
+pat = shoot or inv_s or be or br
+
+uw = func_uwick(upper, lower, high, low, open, close)
+lw = func_lwick(upper, lower, high, low, open, close)
+show_u = enable_bb_wick and func_show_u(uw, high, lower, upper, bb_wick_upper_zone_pct)
+show_l = enable_bb_wick and func_show_l(lw, low, lower, upper, bb_wick_lower_zone_pct)
+oth = cw_alert or rsi_sig or rsi_div or tri_sig or (pat and not shoot)
+sup_lbl = shoot and (oth or show_u or show_l)
+
+same15 = period == '15m'
+uB15 = same15 ? upper : ub_m15
+lB15 = same15 ? lower : lb_m15
+hi15 = same15 ? high : h_m15
+lo15 = same15 ? low : l_m15
+op15 = same15 ? open : o_m15
+cl15 = same15 ? close : c_m15
+same60 = period == '1h'
+uB60 = same60 ? upper : ub_m60
+lB60 = same60 ? lower : lb_m60
+hi60 = same60 ? high : h_m60
+lo60 = same60 ? low : l_m60
+op60 = same60 ? open : o_m60
+cl60 = same60 ? close : c_m60
+same240 = period == '4h'
+uB240 = same240 ? upper : ub_m240
+lB240 = same240 ? lower : lb_m240
+hi240 = same240 ? high : h_m240
+lo240 = same240 ? low : l_m240
+op240 = same240 ? open : o_m240
+cl240 = same240 ? close : c_m240
+wu15 = func_mtf_wick_u(uB15, lB15, hi15, lo15, op15, cl15, bb_wick_upper_zone_pct)
+wl15 = func_mtf_wick_l(uB15, lB15, hi15, lo15, op15, cl15, bb_wick_lower_zone_pct)
+wu60 = func_mtf_wick_u(uB60, lB60, hi60, lo60, op60, cl60, bb_wick_upper_zone_pct)
+wl60 = func_mtf_wick_l(uB60, lB60, hi60, lo60, op60, cl60, bb_wick_lower_zone_pct)
+wu240 = func_mtf_wick_u(uB240, lB240, hi240, lo240, op240, cl240, bb_wick_upper_zone_pct)
+wl240 = func_mtf_wick_l(uB240, lB240, hi240, lo240, op240, cl240, bb_wick_lower_zone_pct)
+mtf_a = enable_alert and alert_on_mtf and (wu15 or wl15 or wu60 or wl60 or wu240 or wl240)
+
+all_sig = cw_alert or rsi_sig or rsi_div or tri_sig or pat or show_u or show_l
+ss_pri = shoot and (cw_alert or rsi_sig or rsi_div or tri_sig or (pat and not shoot))
+
+plot(show_plots ? upper : na, title='UB', color='rgba(33,150,243,0.5)')
+plot(show_plots ? lower : na, title='LB', color='rgba(33,150,243,0.5)')
+plot(show_plots ? basis : na, title='MB', color='rgba(33,150,243,0.3)')
+
+plotText(show_labels and shoot and near_v and ss2, title='SS1', text='V射2', color='orange', refSeries=high, placement='top')
+plotText(show_labels and shoot and near_v and not ss2, title='SS2', text='V射', color='orange', refSeries=high, placement='top')
+plotText(show_labels and shoot and not near_v and ss2, title='SS3', text='射2', color='orange', refSeries=high, placement='top')
+plotText(show_labels and shoot and not near_v and not ss2, title='SS4', text='射', color='orange', refSeries=high, placement='top')
+plotText(show_labels and inv_s and not shoot, title='IH', text='倒锤', color='aqua', refSeries=low, placement='bottom')
+plotText(show_labels and be and not shoot, title='BE', text='涨吞', color='green', refSeries=low, placement='bottom')
+plotText(show_labels and br and not shoot, title='BR', text='跌吞', color='red', refSeries=high, placement='top')
+plotText(show_labels and rsi_div and not shoot, title='RD', text='背离', color='aqua', refSeries=low, placement='bottom')
+plotText(show_labels and cw_alert and v_uw and not shoot, title='CU', text='连上', color='purple', refSeries=high, placement='top')
+plotText(show_labels and cw_alert and v_lw and not shoot, title='CL', text='连下', color='purple', refSeries=low, placement='bottom')
+plotText(show_labels and tri_sig and not shoot, title='TR', text='三角', color='teal', refSeries=low, placement='bottom')
+plotText(show_labels and show_u and not sup_lbl, title='WU', text='上', color='red', refSeries=high, placement='top')
+plotText(show_labels and show_l and not sup_lbl, title='WL', text='下', color='green', refSeries=low, placement='bottom')
+plotText(show_labels and period == '15m' and wu15 and not sup_lbl, title='15U', text='15上', color='red', refSeries=high, placement='top')
+plotText(show_labels and period == '15m' and wl15 and not sup_lbl, title='15L', text='15下', color='green', refSeries=low, placement='bottom')
+plotText(show_labels and period == '1h' and wu60 and not sup_lbl, title='1HU', text='1H上', color='red', refSeries=high, placement='top')
+plotText(show_labels and period == '1h' and wl60 and not sup_lbl, title='1HL', text='1H下', color='green', refSeries=low, placement='bottom')
+plotText(show_labels and period == '4h' and wu240 and not sup_lbl, title='4HU', text='4H上', color='red', refSeries=high, placement='top')
+plotText(show_labels and period == '4h' and wl240 and not sup_lbl, title='4HL', text='4H下', color='green', refSeries=low, placement='bottom')
+
+alertcondition(enable_alert and all_sig and ss_pri, title='射击之星', direction='sell')
+alertcondition(enable_alert and all_sig and tri_sig and not ss_pri, title='三角突破', direction='buy')
+alertcondition(enable_alert and all_sig and rsi_div and not ss_pri, title='RSI背离', direction='buy')
+alertcondition(enable_alert and all_sig and rsi_os and not ss_pri, title='RSI超卖', direction='buy')
+alertcondition(enable_alert and all_sig and rsi_ob and not ss_pri, title='RSI超买', direction='sell')
+alertcondition(enable_alert and all_sig and cw_alert and not ss_pri, title='连续插针', direction='sell')
+alertcondition(enable_alert and all_sig and pat and not ss_pri, title='K线形态', direction='sell')
+alertcondition(enable_alert and mtf_a, title='MTF插针', direction='sell')
+alertcondition(enable_alert and show_u and not sup_lbl, title='上插针', direction='sell')
+alertcondition(enable_alert and show_l and not sup_lbl, title='下插针', direction='buy')
