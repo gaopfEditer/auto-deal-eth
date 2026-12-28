@@ -1,6 +1,6 @@
 // @version=2
 //
-// 模块：TD9 + 维加斯 + 射击之星/倒锤子 + 研究院新高新低放量（NLV）
+// 模块：TD9 + 维加斯 + 射击之星/倒锤子 + 研究院新高新低放量（NLV） + 背离战法(对齐搜索)
 // 空值用 nan；是否为空用 na(x)
 
 bool enable_td9 = true
@@ -136,6 +136,212 @@ if enable_nlv {
 nlv_buy = enable_nlv and signal_nlv == 1
 nlv_sell = enable_nlv and signal_nlv == -1
 
+// ---------- 背离战法 块1：仅指标序列 ----------
+bool enable_divergence = true
+int dv_left = 4
+int dv_right = 3
+int dv_min_gap = 5
+int dv_max_gap = 60
+
+// RSI 14（Wilder，与 auto-script 同口径）
+var float dv_rsi_g = 0.0
+var float dv_rsi_l = 0.0
+dv_rsi = nan
+if bar_index >= 1 {
+    dv_ch = close - close[1]
+    dv_g = dv_ch > 0 ? dv_ch : 0.0
+    dv_l = dv_ch < 0 ? -dv_ch : 0.0
+    if bar_index <= 14 {
+        dv_rsi_g := dv_rsi_g + dv_g
+        dv_rsi_l := dv_rsi_l + dv_l
+        if bar_index == 14 {
+            dv_rsi_g := dv_rsi_g / 14
+            dv_rsi_l := dv_rsi_l / 14
+            dv_rsi := dv_rsi_l == 0 ? 100.0 : 100 - 100 / (1 + dv_rsi_g / dv_rsi_l)
+        }
+    } else {
+        dv_rsi_g := (dv_rsi_g * 13 + dv_g) / 14
+        dv_rsi_l := (dv_rsi_l * 13 + dv_l) / 14
+        dv_rsi := dv_rsi_l == 0 ? 100.0 : 100 - 100 / (1 + dv_rsi_g / dv_rsi_l)
+    }
+}
+
+// OBV
+var float dv_obv = 0.0
+if bar_index >= 1 {
+    dv_vol = na(volume) ? 0.0 : volume
+    if close > close[1] {
+        dv_obv := dv_obv + dv_vol
+    } else if close < close[1] {
+        dv_obv := dv_obv - dv_vol
+    }
+}
+var bool dv_vol_ok = false
+if volume > 0 {
+    dv_vol_ok := true
+}
+
+// MACD DIF 与同号柱面积（柱 = DIF - DEA；0 柱不切断同号段）
+dv_dif = ema(close, 12) - ema(close, 26)
+dv_dea = ema(dv_dif, 9)
+dv_hist = dv_dif - dv_dea
+var float dv_area = 0.0
+var int dv_area_sign = 1
+dv_hs = dv_hist >= 0 ? 1 : -1
+if dv_hist != 0 and dv_hs != dv_area_sign {
+    dv_area := dv_hist
+    dv_area_sign := dv_hs
+} else {
+    dv_area := dv_area + dv_hist
+}
+
+// 环境：EMA34 / EMA89
+dv_ema_f = ema(close, 34)
+dv_ema_s = ema(close, 89)
+
+// ---------- 背离战法 块2：枢轴判定（无前枢轴搜索/无绘图） ----------
+dv_ph = false
+dv_pl = false
+if enable_divergence and bar_index >= dv_left + dv_right {
+    dv_ok_h = true
+    dv_ok_l = true
+    for j = dv_right + 1; j <= dv_right + dv_left; j++ {
+        if high[j] >= high[dv_right] {
+            dv_ok_h := false
+        }
+        if low[j] <= low[dv_right] {
+            dv_ok_l := false
+        }
+    }
+    for j = 0; j < dv_right; j++ {
+        if high[j] > high[dv_right] {
+            dv_ok_h := false
+        }
+        if low[j] < low[dv_right] {
+            dv_ok_l := false
+        }
+    }
+    dv_ph := dv_ok_h
+    dv_pl := dv_ok_l
+}
+
+// ---------- 背离战法 块3：前枢轴搜索（比较也在循环内，下标只用循环变量） ----------
+dv_top_n = 0
+dv_top_mask = 0
+dv_top_env = 0
+dv_top_counter = false
+if enable_divergence and dv_ph {
+    dv_found = false
+    for k = dv_right + dv_min_gap; k <= dv_right + dv_max_gap; k++ {
+        if not dv_found and bar_index >= k + dv_left {
+            dv_is_p = true
+            for j = k + 1; j <= k + dv_left; j++ {
+                if high[j] >= high[k] {
+                    dv_is_p := false
+                }
+            }
+            for j = k - dv_right; j <= k - 1; j++ {
+                if high[j] > high[k] {
+                    dv_is_p := false
+                }
+            }
+            if dv_is_p {
+                dv_found := true
+                if high[dv_right] > high[k] {
+                    dv_m = 0
+                    dv_cnt = 0
+                    if not na(dv_rsi[dv_right]) and not na(dv_rsi[k]) and dv_rsi[dv_right] < dv_rsi[k] {
+                        dv_m := dv_m + 1
+                        dv_cnt := dv_cnt + 1
+                    }
+                    if dv_obv[dv_right] < dv_obv[k] {
+                        dv_m := dv_m + 2
+                        dv_cnt := dv_cnt + 1
+                    }
+                    if dv_dif[dv_right] < dv_dif[k] {
+                        dv_m := dv_m + 4
+                        dv_cnt := dv_cnt + 1
+                    }
+                    if dv_area[dv_right] < dv_area[k] {
+                        dv_m := dv_m + 8
+                        dv_cnt := dv_cnt + 1
+                    }
+                    if dv_vol_ok and volume[dv_right] < volume[k] {
+                        dv_m := dv_m + 16
+                        dv_cnt := dv_cnt + 1
+                    }
+                    if dv_cnt > 0 {
+                        dv_top_n := dv_cnt
+                        dv_top_mask := dv_m
+                        dv_up = dv_ema_f[dv_right] > dv_ema_s[dv_right] and dv_ema_f[dv_right] > dv_ema_f[8]
+                        dv_dn = dv_ema_f[dv_right] < dv_ema_s[dv_right] and dv_ema_f[dv_right] < dv_ema_f[8]
+                        dv_top_env := dv_up ? 1 : (dv_dn ? 2 : 0)
+                        dv_top_counter := dv_up
+                    }
+                }
+            }
+        }
+    }
+}
+
+dv_bot_n = 0
+dv_bot_mask = 0
+dv_bot_env = 0
+dv_bot_counter = false
+if enable_divergence and dv_pl {
+    dv_found = false
+    for k = dv_right + dv_min_gap; k <= dv_right + dv_max_gap; k++ {
+        if not dv_found and bar_index >= k + dv_left {
+            dv_is_p = true
+            for j = k + 1; j <= k + dv_left; j++ {
+                if low[j] <= low[k] {
+                    dv_is_p := false
+                }
+            }
+            for j = k - dv_right; j <= k - 1; j++ {
+                if low[j] < low[k] {
+                    dv_is_p := false
+                }
+            }
+            if dv_is_p {
+                dv_found := true
+                if low[dv_right] < low[k] {
+                    dv_m = 0
+                    dv_cnt = 0
+                    if not na(dv_rsi[dv_right]) and not na(dv_rsi[k]) and dv_rsi[dv_right] > dv_rsi[k] {
+                        dv_m := dv_m + 1
+                        dv_cnt := dv_cnt + 1
+                    }
+                    if dv_obv[dv_right] > dv_obv[k] {
+                        dv_m := dv_m + 2
+                        dv_cnt := dv_cnt + 1
+                    }
+                    if dv_dif[dv_right] > dv_dif[k] {
+                        dv_m := dv_m + 4
+                        dv_cnt := dv_cnt + 1
+                    }
+                    if dv_area[dv_right] > dv_area[k] {
+                        dv_m := dv_m + 8
+                        dv_cnt := dv_cnt + 1
+                    }
+                    if dv_vol_ok and volume[dv_right] > volume[k] {
+                        dv_m := dv_m + 16
+                        dv_cnt := dv_cnt + 1
+                    }
+                    if dv_cnt > 0 {
+                        dv_bot_n := dv_cnt
+                        dv_bot_mask := dv_m
+                        dv_up = dv_ema_f[dv_right] > dv_ema_s[dv_right] and dv_ema_f[dv_right] > dv_ema_f[8]
+                        dv_dn = dv_ema_f[dv_right] < dv_ema_s[dv_right] and dv_ema_f[dv_right] < dv_ema_f[8]
+                        dv_bot_env := dv_up ? 1 : (dv_dn ? 2 : 0)
+                        dv_bot_counter := dv_dn
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ---------- 曲线 ----------
 plot(show_plots and need_bb ? upper : nan, title='UB', color='rgba(33,150,243,0.5)')
 plot(show_plots and need_bb ? lower : nan, title='LB', color='rgba(33,150,243,0.5)')
@@ -160,6 +366,16 @@ plotText(show_labels and enable_candles and inv_s and not near_v and not shoot, 
 
 plotText(show_labels and nlv_buy, title='NLV买', text='买入', refSeries=low, color='#5dfc13', fontSize=label_font_size, placement='bottom', display=true)
 plotText(show_labels and nlv_sell, title='NLV卖', text='卖出', refSeries=high, color='#e0f052', fontSize=label_font_size, placement='top', display=true)
+
+// ---------- 背离战法 块4：标签画回枢轴K（offset=-3），对齐 auto-script ----------
+plotShape(show_labels and enable_divergence and dv_top_n > 0, title='顶箭头', refSeries=high, shape='arrowDown', color='#ff5252', placement='top', offset=-3)
+plotShape(show_labels and enable_divergence and dv_bot_n > 0, title='底箭头', refSeries=low, shape='arrowUp', color='#00e676', placement='bottom', offset=-3)
+plotText(show_labels and enable_divergence and dv_top_n >= 3, title='强顶', text='强顶', color='#ff5252', refSeries=high, placement='top', fontSize=label_font_size, offset=-3)
+plotText(show_labels and enable_divergence and dv_top_n > 0 and dv_top_n < 3, title='顶背离', text='顶背离', color='#ff5252', refSeries=high, placement='top', fontSize=label_font_size, offset=-3)
+plotText(show_labels and enable_divergence and dv_bot_n >= 3, title='强底', text='强底', color='#00e676', refSeries=low, placement='bottom', fontSize=label_font_size, offset=-3)
+plotText(show_labels and enable_divergence and dv_bot_n > 0 and dv_bot_n < 3, title='底背离', text='底背离', color='#00e676', refSeries=low, placement='bottom', fontSize=label_font_size, offset=-3)
+alertcondition(enable_alert and enable_divergence and dv_top_n >= 3, title='强顶背离', direction='sell')
+alertcondition(enable_alert and enable_divergence and dv_bot_n >= 3, title='强底背离', direction='buy')
 
 // ---------- 告警 ----------
 alertcondition(enable_alert and td_os, title='TD9超卖', direction='buy')
